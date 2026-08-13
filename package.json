@@ -1,0 +1,12 @@
+{
+  "name": "live-the-moment",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LIVE THE MOMENT synchronized music rooms",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
