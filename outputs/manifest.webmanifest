@@ -1,0 +1,9 @@
+{
+  "name": "LIVE THE MOMENT",
+  "short_name": "Live Moment",
+  "description": "Music for every mood",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#43170f",
+  "theme_color": "#43170f"
+}
