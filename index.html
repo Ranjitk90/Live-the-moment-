@@ -45,12 +45,12 @@
   </main>
   <div class="modal" id="playlistModal"><div class="panel"><div class="panel-head"><strong>Your playlist</strong><button class="close" aria-label="Close">×</button></div><p class="playlist-note">Tap a song to play it.</p><div id="playlistSongs"></div></div></div>
   <div class="modal" id="searchModal"><div class="panel"><div class="panel-head"><strong>Find a song</strong><button class="close" aria-label="Close">×</button></div><form class="search-row" id="songSearch"><input class="search-box" id="songQuery" type="search" placeholder="Search any song or artist" autocomplete="off" autofocus><button class="search-submit" type="submit">Search</button></form><p class="search-tip">Searches Spotify so listeners can find and play their favourite music.</p><div class="search-result" id="searchResult"></div></div></div>
-  <div class="modal" id="roomModal"><div class="panel"><div class="panel-head"><strong>Listen Together</strong><button class="close" aria-label="Close">×</button></div><p class="room-status" id="roomStatus">Create a room or enter your friend's room code. Everyone connected can play, pause, seek, and change songs together.</p><div class="room-code" id="roomCode" hidden></div><form class="room-form" id="joinRoomForm"><input class="search-box room-input" id="roomCodeInput" maxlength="12" placeholder="ROOM CODE" autocomplete="off"><button class="search-submit" type="submit">Join</button></form><div class="room-actions"><button class="join-action" id="createRoom">Create room</button><button class="cancel-action" id="copyRoom" hidden>Copy invite link</button><button class="cancel-action" id="leaveRoom" hidden>Leave room</button></div><p class="room-help" id="roomHelp">Tip: invite links join automatically, and the room code box stays visible so you can switch rooms from any device.</p></div></div>
+  <div class="modal" id="roomModal"><div class="panel"><div class="panel-head"><strong>Listen Together</strong><button class="close" aria-label="Close">×</button></div><p class="room-status" id="roomStatus">Create a room or enter your friend's room code. Everyone connected can play, pause, seek, and change songs together.</p><div class="room-code" id="roomCode" hidden></div><form class="room-form" id="joinRoomForm"><input class="search-box room-input" id="roomCodeInput" maxlength="12" placeholder="ROOM CODE" autocomplete="off"><button class="search-submit" type="submit">Join</button></form><div class="room-actions"><button class="join-action" id="createRoom">Create room</button><button class="join-action" id="enableRoomAudio" hidden>Enable room audio</button><button class="cancel-action" id="copyRoom" hidden>Copy invite link</button><button class="cancel-action" id="leaveRoom" hidden>Leave room</button></div><p class="room-help" id="roomHelp">Tip: invite links join automatically, and the room code box stays visible so you can switch rooms from any device.</p></div></div>
   <script>
     const tracks=[{title:'Khat',artist:'Navjot Ahuja',duration:296,audio:'audio/khat.mp3',cover:'audio/khat-cover.jpg'}]; let current=0,playing=false,elapsed=0; const audio=new Audio(); audio.preload='metadata'; audio.volume=.7;
     const $=id=>document.getElementById(id), fmt=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
     function render(){let t=tracks[current];$('title').textContent=t?t.title:'No song selected';$('artist').textContent=t?t.artist:'Songs coming soon';$('coverImage').src=t?.cover||'';$('coverImage').alt=t?`${t.title} cover`:'Song cover';$('duration').textContent=t?fmt(t.duration):'0:00';$('progress').max=t?t.duration:0;$('progress').value=elapsed;$('elapsed').textContent=fmt(elapsed);document.querySelectorAll('.playlist-song').forEach((song,index)=>song.classList.toggle('active',index===current));}
-    let roomId=new URLSearchParams(location.search).get('room'), roomFeed, applyingRoom=false;
+    let roomId=new URLSearchParams(location.search).get('room'), roomFeed, applyingRoom=false, lastRoomState=null, roomAudioEnabled=false;
     function sendRoomUpdate(){if(!roomId||applyingRoom||location.protocol==='file:')return;fetch(`/api/room/${roomId}/sync`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({track:current,time:audio.currentTime,playing,sentAt:Date.now()})}).catch(()=>{})}
     function loadTrack(){if(!tracks.length)return;audio.src=tracks[current].audio;audio.load();elapsed=0;render()}
     async function setPlaying(value){if(!tracks.length){$('playlistModal').classList.add('open');return}playing=value;$('play').textContent=playing?'Ⅱ':'▶';$('play').setAttribute('aria-label',playing?'Pause':'Play');if(playing){try{if(!audio.src)loadTrack();await audio.play()}catch(error){playing=false;$('play').textContent='▶';alert('Music could not start. Please check your internet connection and try again.')}}else audio.pause();sendRoomUpdate()}
@@ -65,11 +65,13 @@
     function showRoom(){
       const active=Boolean(roomId);
       $('roomCode').hidden=!active;$('copyRoom').hidden=!active;$('leaveRoom').hidden=!active;$('createRoom').hidden=active;$('joinRoomForm').hidden=false;
+      if(!active)$('enableRoomAudio').hidden=true;
       $('roomCode').textContent=active?roomId:'';$('roomCodeInput').value='';
       $('roomStatus').textContent=active?'Room connected. Everyone here can play, pause, seek, and change songs.':"Create a room or enter your friend's room code. Everyone connected can control the music together.";
       $('roomHelp').textContent=active?'To switch rooms, enter another code above and tap Join. Share the invite link or tell your friend this room code.':'Tip: invite links join automatically, and the room code box lets friends join from any device.';
     }
     async function applyRoomState(state){
+      lastRoomState=state;
       if(state.track<0||state.track>=tracks.length)return;
       applyingRoom=true;
       const target=state.time+(state.playing?(Date.now()-state.sentAt)/1000:0);
@@ -77,8 +79,26 @@
       if(!audio.src)loadTrack();
       audio.currentTime=Math.max(0,Math.min(target,tracks[current].duration||target));
       elapsed=audio.currentTime;playing=state.playing;$('play').textContent=playing?'Ⅱ':'▶';$('play').setAttribute('aria-label',playing?'Pause':'Play');
-      if(playing){try{await audio.play()}catch{$('roomHelp').textContent='Tap Play once on this device to allow sound, then the room will keep following along.';playing=false;$('play').textContent='▶'}}else audio.pause();
+      if(playing){try{await audio.play();roomAudioEnabled=true;$('enableRoomAudio').hidden=true}catch{$('roomHelp').textContent='Tap Enable room audio once on this device. After that, play and pause will sync automatically.';$('enableRoomAudio').hidden=false;playing=false;$('play').textContent='▶'}}else audio.pause();
       render();applyingRoom=false;
+    }
+    async function enableRoomAudio(){
+      if(!tracks.length)return;
+      if(!audio.src)loadTrack();
+      const wasMuted=audio.muted;
+      try{
+        audio.muted=true;
+        await audio.play();
+        audio.pause();
+        audio.muted=wasMuted;
+        roomAudioEnabled=true;
+        $('enableRoomAudio').hidden=true;
+        $('roomHelp').textContent='Room audio is enabled. This device will now follow room play and pause automatically.';
+        if(lastRoomState)applyRoomState(lastRoomState);
+      }catch{
+        audio.muted=wasMuted;
+        $('roomHelp').textContent='Audio is still blocked. Tap the main Play button once, then the room sync will work on this device.';
+      }
     }
     function joinRoom(code=roomId){
       const nextRoom=cleanRoomCode(code||''); if(!nextRoom)return;
@@ -92,9 +112,11 @@
     $('roomOpen').onclick=()=>{$('roomModal').classList.add('open');showRoom();setTimeout(()=>$('roomCodeInput').focus(),0)};
     $('joinRoomForm').onsubmit=e=>{e.preventDefault();joinRoom($('roomCodeInput').value)};
     $('roomCodeInput').oninput=e=>{e.target.value=cleanRoomCode(e.target.value)};
+    $('enableRoomAudio').onclick=enableRoomAudio;
     $('createRoom').onclick=()=>{if(location.protocol==='file:'){alert('Rooms work after the website is hosted or opened through the included server.');return}joinRoom(Math.random().toString(36).slice(2,8).toUpperCase());setTimeout(sendRoomUpdate,250)};
     $('copyRoom').onclick=async()=>{try{await navigator.clipboard.writeText(roomLink());$('copyRoom').textContent='Invite copied!';setTimeout(()=>$('copyRoom').textContent='Copy invite link',1600)}catch{prompt('Copy this invite link:',roomLink())}};
     $('leaveRoom').onclick=()=>{roomFeed?.close();roomId=null;updateRoomUrl();showRoom()};
+    setInterval(()=>{if(roomId&&playing&&!applyingRoom)sendRoomUpdate()},5000);
     if(roomId)joinRoom(roomId);
     $('spotify').onclick=()=>window.open('https://open.spotify.com','_blank');$('youtube').onclick=()=>window.open('https://music.youtube.com','_blank');$('join').onclick=()=>{ $('join').textContent='You’re in!'; $('join').disabled=true;}; $('cancelJoin').onclick=()=>{$('joinBanner').style.display='none'}; let installPrompt; window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e}); $('install').onclick=async()=>{if(installPrompt){installPrompt.prompt();await installPrompt.userChoice;installPrompt=null}else alert('To install, open your browser menu and choose “Add to Home Screen” or “Install app”.')};
     const sessionId=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`, presenceKey='ltm-active-visitors'; function updateVisitors(){const now=Date.now();let visitors={};try{visitors=JSON.parse(localStorage.getItem(presenceKey)||'{}')}catch{};Object.keys(visitors).forEach(id=>{if(now-visitors[id]>15000)delete visitors[id]});visitors[sessionId]=now;localStorage.setItem(presenceKey,JSON.stringify(visitors));$('listenerCount').textContent=Object.keys(visitors).length.toLocaleString()} function leaveVisitors(){let visitors={};try{visitors=JSON.parse(localStorage.getItem(presenceKey)||'{}')}catch{};delete visitors[sessionId];localStorage.setItem(presenceKey,JSON.stringify(visitors))} $('refreshViewers').onclick=updateVisitors;updateVisitors();setInterval(updateVisitors,5000);addEventListener('storage',e=>{if(e.key===presenceKey)updateVisitors()});addEventListener('pagehide',leaveVisitors);
